@@ -1,0 +1,122 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-3100
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.furnitureplantoperations.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-3100")
+  (:iri-base "https://itonami.cloud/ns/furniture-plant-operations#")
+
+  (class :furniture-plant-operations/ProductionBatch
+    (:extends [:kotoba/Resource])
+    (:implements [:furniture-plant-operations/DomainGovernedArtifact])
+    (:primary-key :furniture-plant-operations/entityId)
+    (:required [:furniture-plant-operations/entityId :furniture-plant-operations/batchCode :furniture-plant-operations/lineName :furniture-plant-operations/qualityGrade :furniture-plant-operations/unitCount :furniture-plant-operations/defectRate :furniture-plant-operations/loggedAt])
+    (:invariant "Every ProductionBatch must have a corresponding AuditLedgerEntry; defectRate must be between 0.0 and 1.0; unitCount must be a positive integ")
+    (:meaning "Append-only ledger for furniture production batch records with quality-grade, unit-count, and defect-rate tracking across all plant lines."))
+
+  (class :furniture-plant-operations/EquipmentMaintenance
+    (:extends [:kotoba/Resource])
+    (:implements [:furniture-plant-operations/DomainGovernedArtifact])
+    (:primary-key :furniture-plant-operations/entityId)
+    (:required [:furniture-plant-operations/entityId :furniture-plant-operations/equipmentId :furniture-plant-operations/equipmentType :furniture-plant-operations/scheduledDate :furniture-plant-operations/maintenanceType :furniture-plant-operations/estimatedDurationHours :furniture-plant-operations/proposedByAdvisor])
+    (:invariant "EquipmentMaintenance.scheduledDate must be in the future; proposedByAdvisor must be true for advisor-generated schedules; estimatedDurationH")
+    (:meaning "Governor check pipeline that validates equipment maintenance scheduling proposals against plant operational constraints before operator revi"))
+
+  (class :furniture-plant-operations/SafetyConcern
+    (:extends [:kotoba/Resource])
+    (:implements [:furniture-plant-operations/DomainGovernedArtifact])
+    (:primary-key :furniture-plant-operations/entityId)
+    (:required [:furniture-plant-operations/entityId :furniture-plant-operations/concernCode :furniture-plant-operations/severityLevel :furniture-plant-operations/affectedLine :furniture-plant-operations/description :furniture-plant-operations/flaggedAt :furniture-plant-operations/resolved])
+    (:invariant "Every SafetyConcern must be linked to at least one AuditLedgerEntry; severityLevel must be one of low, medium, high, critical; resolved must")
+    (:meaning "Routes flagged safety concerns to the assigned PlantOperator based on affectedLine and severityLevel."))
+
+  (class :furniture-plant-operations/ShipmentOrder
+    (:extends [:kotoba/Resource])
+    (:implements [:furniture-plant-operations/DomainGovernedArtifact])
+    (:primary-key :furniture-plant-operations/entityId)
+    (:required [:furniture-plant-operations/entityId :furniture-plant-operations/orderCode :furniture-plant-operations/destinationRegion :furniture-plant-operations/totalUnits :furniture-plant-operations/shippingDate :furniture-plant-operations/carrierName :furniture-plant-operations/proposedByAdvisor])
+    (:invariant "ShipmentOrder.totalUnits must equal the sum of unitCount across all linked ProductionBatch records; shippingDate must be after the latest lo")
+    (:meaning "Coordinates outbound furniture shipments by aggregating completed ProductionBatch outputs into ShipmentOrder proposals."))
+
+  (class :furniture-plant-operations/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:furniture-plant-operations/DomainGovernedArtifact])
+    (:primary-key :furniture-plant-operations/entityId)
+    (:required [:furniture-plant-operations/entityId :furniture-plant-operations/actionType :furniture-plant-operations/governorVerdict :furniture-plant-operations/advisorRationale :furniture-plant-operations/operatorDecision :furniture-plant-operations/recordedAt :furniture-plant-operations/immutable])
+    (:invariant "AuditLedgerEntry.immutable must be true once recorded; recordedAt must be monotonically increasing; every action on any domain object must p")
+    (:meaning "Enforces append-only immutability and completeness of the audit trail across all plant operations actions."))
+
+  (class :furniture-plant-operations/PlantOperator
+    (:extends [:kotoba/Resource])
+    (:implements [:furniture-plant-operations/DomainGovernedArtifact])
+    (:primary-key :furniture-plant-operations/entityId)
+    (:required [:furniture-plant-operations/entityId :furniture-plant-operations/operatorName :furniture-plant-operations/certificationLevel :furniture-plant-operations/assignedLines :furniture-plant-operations/active :furniture-plant-operations/lastActiveAt])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "A qualified human operator who reviews and decides on advisor-proposed plant operations coordination actions."))
+
+  (relation :furniture-plant-operations/batchToAuditEntry
+    (:from :furniture-plant-operations/ProductionBatch)
+    (:to :furniture-plant-operations/AuditLedgerEntry)
+    (:foreign-key :furniture-plant-operations/entityId))
+
+  (relation :furniture-plant-operations/maintenanceToAuditEntry
+    (:from :furniture-plant-operations/EquipmentMaintenance)
+    (:to :furniture-plant-operations/AuditLedgerEntry)
+    (:foreign-key :furniture-plant-operations/entityId))
+
+  (relation :furniture-plant-operations/safetyConcernToAuditEntry
+    (:from :furniture-plant-operations/SafetyConcern)
+    (:to :furniture-plant-operations/AuditLedgerEntry)
+    (:foreign-key :furniture-plant-operations/entityId))
+
+  (relation :furniture-plant-operations/shipmentToAuditEntry
+    (:from :furniture-plant-operations/ShipmentOrder)
+    (:to :furniture-plant-operations/AuditLedgerEntry)
+    (:foreign-key :furniture-plant-operations/entityId))
+
+  (relation :furniture-plant-operations/operatorToAuditEntry
+    (:from :furniture-plant-operations/PlantOperator)
+    (:to :furniture-plant-operations/AuditLedgerEntry)
+    (:foreign-key :furniture-plant-operations/entityId))
+
+  (action :furniture-plant-operations/log-production-batch
+    (:target :furniture-plant-operations/ProductionBatch)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Log a new furniture production batch with quality-grade, unit-count, and defect-rate data across cutting, joinery/assembly, or finishing/upholstery lines. Administrative data loggi"))
+
+  (action :furniture-plant-operations/schedule-maintenance
+    (:target :furniture-plant-operations/EquipmentMaintenance)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Propose a maintenance schedule for cutting, sanding, or finishing equipment. The proposal is advisory only and requires operator approval through the governor check pipeline."))
+
+  (action :furniture-plant-operations/flag-safety-concern
+    (:target :furniture-plant-operations/SafetyConcern)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Surface a safety concern identified during plant operations for operator review. The flag triggers governor checks and routes the concern to the assigned plant operator."))
+
+  (action :furniture-plant-operations/coordinate-shipment
+    (:target :furniture-plant-operations/ShipmentOrder)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Propose an outbound furniture shipment coordinating completed batch outputs for delivery to a destination region. Proposal only — final shipping decision rests with the plant opera"))
+
+  (action :furniture-plant-operations/approve-audit-entry
+    (:target :furniture-plant-operations/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Record an operator approval decision on a proposed plant operations action captured in the append-only audit ledger."))
+
+  (action :furniture-plant-operations/resolve-safety-concern
+    (:target :furniture-plant-operations/SafetyConcern)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Mark a flagged safety concern as resolved after operator investigation and corrective action."))
+
+)
